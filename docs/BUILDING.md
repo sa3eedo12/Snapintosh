@@ -1,22 +1,37 @@
-# Building
+# Building (Surface Pro 11 Port of Snapintosh)
 
-All builds run on a Mac. Nothing here touches the A16; booting is covered in
-[RUNNING.md](RUNNING.md). Run every command from the repository root unless
-stated otherwise.
+> This repository is the **Surface Pro 11 (X1E80100)** port of **[Snapintosh](https://github.com/Snapintosh/Snapintosh)**. For upstream Snapintosh build notes, see **[Snapintosh/Snapintosh](https://github.com/Snapintosh/Snapintosh/blob/main/docs/BUILDING.md)**.
+
+All builds run on a Mac. Nothing here touches hardware; booting on the Surface
+Pro 11 is covered in [RUNNING.md](RUNNING.md) and
+[SP11-HANDOFF.md](SP11-HANDOFF.md). Run every command from the repository root
+unless stated otherwise.
 
 ## Prerequisites
 
 | Requirement | Notes |
 | --- | --- |
-| macOS 27 with Xcode | The macOS 27 SDK and `xcrun clang`, for the arm64e kexts and the plug-in |
-| Kernel Debug Kit for 26A428 | Installed at `/Library/Developer/KDKs/KDK_27.0_26A428.kdk`. `kmutil` links AuxKCs against it, and `tools/kc-symbolicate.py` uses its symbols |
-| Python 3 | For every host tool. The Surface Pro 11 board-descriptor, boot-contract and ACPI-check suites need 3.10 or newer |
-| Homebrew `llvm`, `meson`, `ninja` | For the air2ir3 shader compiler and its Mesa build. The scripts expect LLVM at `/opt/homebrew/opt/llvm` |
-| Homebrew `lzfse` | `tools/extract-firmware.py` unwraps the restore image's compressed IM4P payloads with `lzfse -decode` |
-| Optional: the Python `cryptography` package with `hazmat.primitives.hpke` | Only for `tools/extract-basesystem.py`, which opens the BaseSystem archive's wrapped key with HPKE. `cryptography` 48.0.0 has the module (VERIFIED on the host that wrote the tool); install it into the interpreter that runs the tool, and note that a shell that has put Homebrew's `python3` first in `PATH` may not be the interpreter that has it |
-| Optional: Homebrew `lld` (`lld-link`) and QEMU with the EDK2 AArch64 images | The Surface Pro 11 EFI probe and X2 test image build with `clang` and `lld-link` and nothing else; QEMU is needed only for the emulator half of their tests, which print SKIP without it. See [the EFI probe subsection](#efi-state-probe-for-the-surface-pro-11-x1) of section 7 |
-| Submodules | Clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing checkout. The kext, plug-in, shader compiler and two drivers live in their own repositories (see the README's Repositories section) |
-| q1n1 | A checkout of [q1n1](https://github.com/Snapintosh/q1n1) next to this repository, at `../q1n1`. Several tools import its proxy client and helpers from there |
+| macOS 27 with Xcode | The macOS 27 SDK and `xcrun clang`, for the arm64e kexts and the Metal plug-in |
+| Kernel Debug Kit for 26A428 | Installed at `/Library/Developer/KDKs/KDK_27.0_26A428.kdk`. `kmutil` links `mac16j` AuxKCs against it, and `tools/kc-symbolicate.py` uses its symbols |
+| Python 3.10+ | For host tools (`tools/sp11-live-boot.py`, preflight, firmware/AuxKC helpers, and host test suites) |
+| Homebrew `llvm`, `meson`, `ninja` | For the `air2ir3` shader compiler and its Mesa build (`/opt/homebrew/opt/llvm`) |
+| Homebrew `lzfse` | `tools/extract-firmware.py` unwraps compressed IM4P payloads with `lzfse -decode` |
+| Optional: `cryptography` (`hazmat.primitives.hpke`) | Only for `tools/extract-basesystem.py` |
+| Optional: Homebrew `lld` (`lld-link`) and QEMU (EDK2 AArch64) | Only for rebuilding/testing the SP11 UEFI X1/X2 probe images under `probes/uefi/` |
+| Submodules | Clone with `git clone --recurse-submodules`, or run `git submodule update --init`. Upstream kexts/compiler live under [Snapintosh](https://github.com/Snapintosh) |
+| `q1n1` (SP11 fork) | Checkout of [sa3eedo12/q1n1](https://github.com/sa3eedo12/q1n1/tree/sa3eedo12-sp11-boot) (forked from [Snapintosh/q1n1](https://github.com/Snapintosh/q1n1)), pointed to via `Q1N1_SP11_TREE=/path/to/q1n1` |
+
+## Surface Pro 11 Quick Build Summary
+
+For the verified 4-bundle `mac16j` desktop AuxKC (`AdrenoX2`, `SnapSAMHID`,
+`SnapintoshQCC2072`, `SnapBTUART`) and host unit tests (`test-sam-mt2`,
+`test-sam-ptp`, `test-bt-uart-ring`, `test-dvfs`), see the exact commands in
+[SP11-HANDOFF.md](SP11-HANDOFF.md#3-rebuilding-components--linking-the-4-bundle-mac16j-auxkc).
+Extract both `j616cap` (`kernelcache.release.mac16j`, used as `--boot` for
+`build/kmutil-auxkc.sh`) and `j700ap` from your own macOS 27 (`26A428`) IPSW,
+and place Adreno X1-85 (`gen70500_gmu.bin`, `gen70500_sqe.fw`) and WCN7850
+Wi-Fi/Bluetooth (`amss.bin`, `board-2.bin`, `hmtbtfw20.tlv`, `hmtnv20.bin`)
+firmware under ignored `downloads/firmware/`.
 
 ## 1. Apple inputs
 

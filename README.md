@@ -1,244 +1,143 @@
-# Snapintosh
+# Snapintosh — Surface Pro 11 Port
 
 ![Snapintosh — macOS on Snapdragon; ASCII hands reaching toward a red chip](docs/assets/snapintosh-ascii-chip-red.png)
 
-Snapintosh boots Apple's macOS 27 (build 26A428) on an ASUS Zenbook A16 laptop
-with a Qualcomm Snapdragon X2 Elite (X2E-96-100). It is an EL2 monitor
-(hypervisor) and the toolchain around it. The monitor runs Apple's stock
-kernelcache (the J700/T8140 kernel) unmodified by default. It supplies the
-platform contracts that the kernel expects from Apple silicon: the SPTM and TXM
-monitor calls, translation of the kernel's 16 KiB page tables, and the Apple
-devices the kernel looks for.
+> **Upstream project:** This repository is a **Microsoft Surface Pro 11 (Snapdragon X Elite X1E80100)** port and fork of **[Snapintosh](https://github.com/Snapintosh/Snapintosh)** (originally created for the Snapdragon X2 Elite). All core EL2 monitor architecture, 16 KiB-to-4 KiB shadow MMU, SPTM/TXM mediation, `AdrenoX2` / `AdrenoMetal` / `air2ir3` graphics stack, and `q1n1` tooling come from **[Snapintosh](https://github.com/Snapintosh/Snapintosh)**.
 
-Graphics run on the laptop's own Adreno X2-90 GPU through a driver stack
-written for this project:
+Snapintosh boots stock Apple macOS 27 (build `26A428`, 12-core `T6041` / `mac16j`) on a **Microsoft Surface Pro 11** powered by the **Qualcomm Snapdragon X Elite (X1E80100 / Hamoa)**. It provides an EL2 monitor (hypervisor), native kext drivers, and host boot tooling that mediate Apple silicon platform contracts (SPTM, TXM, 16 KiB-to-4 KiB shadow page tables, AIC, ANS2 NVMe, and DART) for the stock macOS kernel.
 
-- **AdrenoMetal.bundle**: a Metal driver plug-in.
-- **AdrenoX2**: an IOGPU kernel extension, with **AdrenoDisplay** driving the
-  internal panel.
-- **air2ir3**: a shader compiler that translates Apple's AIR (Metal's IR) into
-  Mesa's ir3 for the Adreno.
+Graphics run natively on the Surface Pro 11's **Adreno X1-85 (`gen70500` A7XX)** GPU through the Snapintosh driver stack:
 
-There is no software, CPU or paravirtual rendering path.
+- **AdrenoMetal.bundle** (`SnapMetal`): Metal userspace driver plug-in with A7XX command encoding.
+- **AdrenoX2 + AdrenoDisplay** (`SnapAdreno`): IOGPU kernel extension and 120 Hz OLED display driver (`2880x1920`, IO-coherent, direct-source BGRA8888 scanout).
+- **air2ir3**: AIR-to-Mesa `ir3` shader compiler.
 
-The project also includes an I2C-HID keyboard and touchpad driver (SnapI2CHID),
-native QCC2072 Wi-Fi work, and NVMe storage through an emulated Apple storage
-controller.
+There is no software, CPU, or paravirtual rendering path.
 
-Snapintosh is used together with [q1n1](https://github.com/Snapintosh/q1n1), a
-UEFI EL2 proxy forked from Asahi Linux's m1n1. q1n1 takes the machine at EL2
-after UEFI and serves m1n1's proxy protocol over USB-C to a Mac host, which
-drives Snapintosh from there.
+Surface Pro 11 peripherals are driven natively in macOS via dedicated kexts:
 
-## Status
+- **SnapSAMHID**: Surface Aggregator Module (SAM) GENI UART2 driver providing the Type Cover keyboard, battery (`IOPMPowerSource`), and a **native Apple Magic Trackpad 2 (`0x05AC:0x0265`) `IOHIDDevice`** that binds directly to stock macOS `AppleMultitouchTrackpadHIDEventDriver` + `AppleMultitouchDevice` (System Settings → Trackpad + 1–5 finger gestures).
+- **SnapintoshQCC2072**: Native Qualcomm **WCN7850 Wi-Fi 7** driver.
+- **SnapBTUART**: Qualcomm **WCN7850 Bluetooth 5.4** GENI UART14 `/dev/cu.BLTH` H4 driver for stock macOS `bluetoothd`.
 
-This is experimental software, written for one laptop model.
+Snapintosh boots together with the Surface Pro 11 fork of **[q1n1](https://github.com/sa3eedo12/q1n1/tree/sa3eedo12-sp11-boot)** (forked from **[Snapintosh/q1n1](https://github.com/Snapintosh/q1n1)**, itself based on Asahi Linux's `m1n1`), entered at EL2 via `slbounce` and driven over USB-C from a Mac host.
+
+## Status (Surface Pro 11 — Verified Milestone: Boot 493)
+
+This is experimental software targeting the **Surface Pro 11 (X1E80100)**.
 
 | Area | State |
 | --- | --- |
-| macOS desktop on the A16 | Boots to the desktop with GPU acceleration. Rendering is correct: the pixel checks across the desktop test scenes pass. |
-| Smoothness | In progress. Interaction is usable but not yet smooth. The target is a steady ~60 Hz first and the panel's 120 Hz later. |
-| Input | The built-in keyboard and touchpad work, including trackpad gestures, Mission Control and app switching. |
-| Wi-Fi (QCC2072) | Scanning, a WPA2 connection, DHCP and ping work through a host-proxy harness driven from the Mac. Joining from the macOS Wi-Fi menu does not work yet. |
-| Storage | macOS is installed on, and boots from, the internal NVMe. |
-| Other hardware | Audio, cameras, Bluetooth, sleep and external displays are not supported. |
-| Surface Pro 11 | A port is planned and is UNIMPLEMENTED. Only host-side groundwork exists (EXPERIMENTAL); the first gates have run on one unit (read-only EL2 measurements, q1n1 at EL2 and a PSCI start of the secondary cores, 2026-11-11 to 2026-11-15, OBSERVED, one boot each), and nothing beyond that has. The plan is [docs/SURFACE-PRO-11.md](docs/SURFACE-PRO-11.md). |
+| macOS 27 Desktop | **VERIFIED.** Stock `26A428` (`mac16j` / `T6041`) boots across **12 physical Oryon v1 cores** and **26 GiB guest RAM** with 4K user pmaps (`--user-4k`), fine SPTM locks, and native PAC batching. |
+| 120 Hz OLED + Metal A7XX | **VERIFIED.** Native `2880x1920` `ATNA30DW01-1` OLED runs at **120.00 Hz** (`CVDisplayLink` median `8.33 ms`) with hardware Metal on Adreno X1-85, `adreno_coherent=1` (`maintained=0 MiB`), direct-source BGRA8888 scanout (`~1.9–3.2 ms`/frame copy), and 100% 120 Hz relatch. |
+| Thermals & CPU DVFS | **VERIFIED.** 3-cluster Qualcomm CPUCP SCMI DVFS (`0.81–3.44 GHz`, 0 refusals); sustained 20–30 min desktop sessions hold **54–61 °C** die temperature with EC fan policy untouched. |
+| Storage (NVMe) | **VERIFIED.** Installed macOS 27 boots from and writes to the internal Samsung NVMe through a bounded, protected ANS2 GPT window. |
+| Wi-Fi 7 (WCN7850) | **VERIFIED.** Native `SnapintoshQCC2072.kext` with full DHCP, HTTPS, and SSH stability across 25+ minute boots and clean PBL reset (`EE=0x0`) on exit. |
+| Bluetooth 5.4 (WCN7850) | **VERIFIED.** Native `SnapBTUART.kext` (`/dev/cu.BLTH` @ 3.2 Mbaud) with atomic H4 RX framing and Broadcom VSC translation; stock `bluetoothd` stays permanently `State: On` (`0.0%` idle CPU) with live BLE and Classic discovery. |
+| Type Cover Trackpad, Keyboard & Battery | **VERIFIED.** `SnapSAMHID.kext` drives keyboard, battery percentage/charging status, and a native Apple MT2 trackpad (`112.75x57.30 mm`, `2127x1081`) — **System Settings → Trackpad**, tap-to-click, 2-finger momentum scroll, pinch-to-zoom, and 3–4 finger gestures (`1,427/1,427` continuations matched, `0` dropped). |
+| GPU Clocks (`--gpu-dvfs`) | **Static `687 MHz` (`--gpu-opp 4`) VERIFIED** with clean `PREPARE_SLUMBER` shutdown. Dynamic HFI scaling above `687 MHz` (`OPP 5–9`) is **EXPERIMENTAL** (tripped GMU `F2H_ERROR` -> `CM3_FAULT` after 18 votes on Boot 491; AOSS+GMU ACD support is next). |
+| Not yet supported | Audio, cameras, sleep/wake, external displays, standalone (hostless) UEFI boot, and bare-metal 4K XNU. |
 
-[docs/STATUS.md](docs/STATUS.md) has the details, the known issues and the
-roadmap.
+See [docs/STATUS.md](docs/STATUS.md) for detailed metrics and known issues, and [docs/SP11-HANDOFF.md](docs/SP11-HANDOFF.md) for the complete carry-over and launch guide.
 
 ## Required hardware
 
-- An **ASUS Zenbook A16 with the Snapdragon X2 Elite X2E-96-100** (UX3607OA).
-  Nothing else is supported. The monitor, device tables, clocks and register
-  addresses are specific to this machine.
-- A **Mac host** running macOS 27, connected to the A16 over USB-C. q1n1 brings
-  up a USB NCM network link on that cable, and every boot, upload and log
-  capture goes over it.
-- AC power is strongly recommended. The tools refuse to boot or write the SSD
-  below a battery threshold.
+- A **Microsoft Surface Pro 11** with the **Qualcomm Snapdragon X Elite (X1E80100 / Hamoa)**, `ATNA30DW01-1` 120 Hz OLED panel, WCN7850 Wi-Fi/BT, and Surface Pro Type Cover.
+- A **Mac host** running macOS 27, connected to the Surface Pro 11 over USB-C (`q1n1` EL2 proxy over USB-C).
+- AC power or ≥50% battery is strongly recommended for any NVMe write or boot session.
 
 ## Architecture in brief
 
 ```mermaid
 flowchart TD
-    UEFI["A16 UEFI firmware"] --> Q1N1
-    Q1N1["q1n1: UEFI EL2 proxy<br/>(USB-C NCM link to the Mac host)"] --> MON
-    MON["Snapintosh EL2 monitor<br/>SPTM/TXM call emulation, 16K-to-4K shadow page tables,<br/>Apple device models (AIC, ANS2 NVMe, DART, ...), GPU ring and SMMU mediation"] --> XNU
-    XNU["Stock macOS kernel at EL1 + AuxKC<br/>(AdrenoX2 + AdrenoDisplay, SnapI2CHID, ...)"] --> USER
-    USER["macOS userspace<br/>WindowServer, Core Animation, apps<br/>AdrenoMetal.bundle + air2ir3 compiler runtime"]
-    HOST["Mac host: tools/cycle.py, q1n1 proxy client"] -. USB-C NCM .-> Q1N1
+    UEFI["Surface Pro 11 UEFI + slbounce (EL2)"] --> Q1N1
+    Q1N1["q1n1 (sa3eedo12-sp11-boot): UEFI EL2 proxy<br/>USB-C link to Mac host"] --> MON
+    MON["Snapintosh EL2 monitor (-DSNAP_PLATFORM_SP11=1)<br/>SPTM/TXM emulation, 16K-to-4K shadow MMU, fine locks,<br/>12-core T6041 SMP, CPUCP DVFS, ANS2 NVMe, Adreno X1-85 SMMU/ring"] --> XNU
+    XNU["Stock macOS 27 mac16j kernel (EL1) + 4-bundle AuxKC<br/>(AdrenoX2, SnapSAMHID, SnapintoshQCC2072, SnapBTUART)"] --> USER
+    USER["macOS 27 userspace<br/>WindowServer (120 Hz), bluetoothd, AppleMultitouchDevice,<br/>AdrenoMetal.bundle + air2ir3"]
+    HOST["Mac host: tools/sp11-live-boot.py, sp11gpu.py"] -. USB-C .-> Q1N1
 ```
 
-```
-A16 UEFI -> q1n1 (EL2 proxy) -> Snapintosh monitor (EL2) -> XNU + AuxKC (EL1) -> userspace + Metal plug-in (EL0)
-```
-
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each layer.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the Snapintosh hypervisor layers in detail.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `compat/` | the EL2 monitor: SPTM/TXM contracts, CPU, interrupt, timer and device emulation, the GPU ring and SMMU mediation, the NVMe backend |
-| `shadow/` | the page-table walker and the 16 KiB guest to 4 KiB hardware shadow tables |
-| `probes/` | the code that runs on the target (loader, monitor entry) and the host-side image builder and runner; `probes/uefi/` is the EFI state probe and X2 test image for the Surface Pro 11 plan |
-| `tools/` | firmware acquisition, kernelcache analysis, the boot-cycle tool (`cycle.py`), build helpers and the native test suites |
-| `gpu/adreno-kext/` | the AdrenoX2 kext (`kext/`, submodule [SnapAdreno](https://github.com/Snapintosh/SnapAdreno)), the AdrenoMetal plug-in (`plugin/`, submodule [SnapMetal](https://github.com/Snapintosh/SnapMetal)) and the shared register and contract headers (`include/`) |
-| `gpu/air2ir3/` | the AIR to ir3 shader compiler (submodule [air2ir3](https://github.com/Snapintosh/air2ir3)) |
-| `gpu/agx*` | an earlier virtual-AGX model, kept for reference |
-| `drivers/` | SnapI2CHID (`snap-i2c-hid/`, submodule [SnapI2CHID](https://github.com/Snapintosh/SnapI2CHID)), the QCC2072 Wi-Fi controller (`snap-qcc2072/`, submodule [SnapQCC2072](https://github.com/Snapintosh/SnapQCC2072)), the boot framebuffer, a loader test |
-| `config/` | monitor feature flags, board descriptors (`config/boards/`, for the Surface Pro 11 plan) and guest launchd jobs |
-| `build/` | generated output (gitignored, apart from the AuxKC link helpers) |
-| `docs/` | design and reference documentation |
+| `compat/` | Snapintosh EL2 monitor: SPTM/TXM mediation, fine locks, CPUCP/GPU DVFS, native PAC batching, interrupt/timer/device models, Adreno ring/SMMU mediation, NVMe ANS2 backend |
+| `shadow/` | 16 KiB guest to 4 KiB hardware shadow page-table translator and memoization |
+| `probes/` | Target monitor entry, 12-core `T6041` guest profile (`t6041_12c.py`), host image builder, and SP11 UEFI X1/X2 probe images (`probes/uefi/`) |
+| `drivers/snap-sam-hid/` | Surface Pro 11 SAM UART2 driver: keyboard, battery, and native Apple MT2 trackpad (`sam-mt2.{h,c}`) |
+| `drivers/snap-bt-uart/` | Surface Pro 11 WCN7850 Bluetooth 5.4 GENI UART14 `/dev/cu.BLTH` H4 driver (`bt-uart-ring.h`) |
+| `drivers/snap-smc-empty/` | Minimal SMC stub kext + host tests |
+| `drivers/snap-qcc2072/` | Submodule pointer to upstream [SnapQCC2072](https://github.com/Snapintosh/SnapQCC2072) (SP11 WCN7850 changes on local branch `sa3eedo12-sp11-wcn7850`) |
+| `gpu/adreno-kext/` | Submodule pointers to upstream [SnapAdreno](https://github.com/Snapintosh/SnapAdreno) (`kext/`) and [SnapMetal](https://github.com/Snapintosh/SnapMetal) (`plugin/`) |
+| `gpu/air2ir3/` | AIR-to-ir3 shader compiler (submodule [Snapintosh/air2ir3](https://github.com/Snapintosh/air2ir3)) |
+| `tools/` | `sp11-live-boot.py`, `sp11_cpucp_preflight.py`, `sp11_bt_wcn7850.py`, `sp11-live-ssh-suite.py`, firmware/AuxKC builders, and ASan/UBSan host test suites |
+| `docs/` | Surface Pro 11 carry-over guide ([SP11-HANDOFF.md](docs/SP11-HANDOFF.md)), architecture, bring-up studies, and status |
 
-## Repositories
+## Repositories & Upstream Attribution
 
-Snapintosh is split across the [Snapintosh organization](https://github.com/Snapintosh). This umbrella repository
-holds the EL2 monitor, the host tools and the documentation, and mounts the components below as git submodules at
-the paths they always had, so every relative build path is unchanged. Clone it with its submodules:
+This port builds directly on the **[Snapintosh](https://github.com/Snapintosh)** organization's repositories:
 
-```sh
-git clone --recurse-submodules https://github.com/Snapintosh/Snapintosh.git
-git clone https://github.com/Snapintosh/q1n1.git     # next to it, at ../q1n1
-```
+| Repository | Role |
+| --- | --- |
+| **[Snapintosh/Snapintosh](https://github.com/Snapintosh/Snapintosh)** | **Upstream Snapintosh project** (origin of the EL2 monitor, shadow MMU, SPTM/TXM, GPU architecture, and tools) |
+| **[sa3eedo12/Snapintosh](https://github.com/sa3eedo12/Snapintosh)** | This repository — Surface Pro 11 (X1E80100) port |
+| **[sa3eedo12/q1n1](https://github.com/sa3eedo12/q1n1/tree/sa3eedo12-sp11-boot)** | Surface Pro 11 `q1n1` EL2 proxy & `sp11gpu.py` (fork of **[Snapintosh/q1n1](https://github.com/Snapintosh/q1n1)**) |
+| **[Snapintosh/SnapAdreno](https://github.com/Snapintosh/SnapAdreno)** | Upstream `AdrenoX2` + `AdrenoDisplay` kext |
+| **[Snapintosh/SnapMetal](https://github.com/Snapintosh/SnapMetal)** | Upstream `AdrenoMetal.bundle` plug-in |
+| **[Snapintosh/air2ir3](https://github.com/Snapintosh/air2ir3)** | Upstream AIR-to-ir3 shader compiler |
+| **[Snapintosh/SnapQCC2072](https://github.com/Snapintosh/SnapQCC2072)** | Upstream Qualcomm Wi-Fi kext |
 
-| Repository | Mounted at | Contents |
-| --- | --- | --- |
-| [Snapintosh](https://github.com/Snapintosh/Snapintosh) | (this repository) | EL2 monitor (`probes/`, `compat/`, `shadow/`), `tools/`, docs |
-| [q1n1](https://github.com/Snapintosh/q1n1) | `../q1n1` (separate checkout) | UEFI EL2 proxy and loader, a fork of Asahi Linux's m1n1 |
-| [SnapAdreno](https://github.com/Snapintosh/SnapAdreno) | `gpu/adreno-kext/kext` | Adreno X2-90 IOGPU and display kernel driver |
-| [SnapMetal](https://github.com/Snapintosh/SnapMetal) | `gpu/adreno-kext/plugin` | Metal driver plug-in (`AdrenoMetal.bundle`) |
-| [air2ir3](https://github.com/Snapintosh/air2ir3) | `gpu/air2ir3` | AIR to Mesa ir3 shader compiler kit |
-| [SnapI2CHID](https://github.com/Snapintosh/SnapI2CHID) | `drivers/snap-i2c-hid` | I2C-HID keyboard, touchpad and precision-touchpad driver |
-| [SnapQCC2072](https://github.com/Snapintosh/SnapQCC2072) | `drivers/snap-qcc2072` | QCC2072 Wi-Fi driver (work in progress) |
+## Bring your own Apple & Qualcomm software
 
-A change to a component lands in its own repository first; the umbrella then moves the submodule pointer in a
-separate commit.
+This repository ships **no Apple, Qualcomm, or Microsoft binaries, headers, or firmware**. Obtain them independently and place them under ignored local paths (`downloads/`, `build/`):
 
-## Building
+- **macOS 27 (`26A428`) restore image (IPSW)** (`j616cap` `kernelcache.release.mac16j` + `j700ap` boot set) and the **26A428 Kernel Debug Kit** at `/Library/Developer/KDKs/KDK_27.0_26A428.kdk`.
+- **Adreno X1-85 firmware** (`gen70500_gmu.bin`, `gen70500_sqe.fw`) and **WCN7850 Wi-Fi / Bluetooth firmware** (`amss.bin`, `board-2.bin`, `hmtbtfw20.tlv`, `hmtnv20.bin`) from `linux-firmware` / Surface Pro 11 driver packages.
+- **Reconstructed private Apple headers** (`*26A428.h`): rebuild locally from your own KDK and kernelcache following [AGENTS.md](AGENTS.md#recipe-a-header-for-a-private-apple-c-class-arm64e).
 
-You need:
+## Quick Start
 
-- a Mac with Xcode (macOS 27 SDK);
-- the Kernel Debug Kit for build 26A428, installed at
-  `/Library/Developer/KDKs/KDK_27.0_26A428.kdk`;
-- Python 3;
-- Homebrew LLVM, Meson and Ninja for the shader compiler. Its Mesa checkout
-  is fetched and patched by `gpu/air2ir3/tools/mesa-setup.sh`;
-- a q1n1 checkout next to this one (`../q1n1`).
-
-[docs/BUILDING.md](docs/BUILDING.md) has the steps.
-
-## Bring your own Apple software
-
-This repository ships **no Apple, Qualcomm or ASUS binaries or firmware**. You
-supply them yourself:
-
-- **The macOS 27 restore image (IPSW).** Download it from Apple with
-  `python3 tools/fetch-ipsw.py <url> [destination]`. Then extract the J700 boot
-  set (kernelcache, device tree, SPTM, TXM and others) with
-  `python3 tools/extract-firmware.py <ipsw> j700ap`. Nothing runs without it.
-- **The Kernel Debug Kit** for 26A428, from Apple's developer downloads.
-- **Device firmware.** The Adreno GPU's GMU and SQE microcode
-  (`gen80100_gmu.bin`, `gen80100_sqe.fw`) and the QCC2072 Wi-Fi firmware come
-  from the linux-firmware project. The Wi-Fi board file
-  (`bdwlan_qcc2072_1p0_ncm820A.elf`) comes from ASUS's Windows WLAN driver
-  package for this model. The tools check each file against a pinned SHA-256.
-
-The project depends on Apple software that each user must obtain and use under
-Apple's terms.
+1. Read [docs/BUILDING.md](docs/BUILDING.md) to prepare local inputs, build the kexts, and link the 4-bundle `mac16j` AuxKC (`AdrenoX2`, `SnapSAMHID`, `SnapintoshQCC2072`, `SnapBTUART`).
+2. Read [docs/RUNNING.md](docs/RUNNING.md) and [docs/SP11-HANDOFF.md](docs/SP11-HANDOFF.md) for the cold-boot CPUCP preflight step, exact `tools/sp11-live-boot.py` launch command, and hardware safety rules.
 
 ## Warning
 
-Snapintosh is an experimental hypervisor that runs with full control of the
-machine.
+Snapintosh is an experimental EL2 hypervisor with full control of the machine:
 
-- **It writes the internal NVMe SSD.** Installing macOS changes the partition
-  table, and the guest writes its own volumes. A bug can corrupt or destroy
-  data on the SSD, including the Windows installation. Back up everything
-  before you start, and keep a way to restore Windows.
-- It programs clocks, voltages, the GPU and memory-bandwidth votes directly.
-  The tools refuse to run on low battery and stop the run when the SoC gets
-  too hot (`--thermal-guard`), but those guards are not a guarantee.
-- It is not a supported or stable way to run macOS. Expect panics, hangs and
-  cold reboots.
+- **It writes the internal NVMe SSD** (within a bounded GPT window). Back up everything and keep a Windows recovery image before testing.
+- It programs clocks, voltages, GPU power domains, and memory-bandwidth votes directly. Keep thermal guards enabled, never submit a single `CP_MEMCPY > 1 MiB`, and keep static `--gpu-opp 4` (`687 MHz`) until dynamic GPU DVFS + ACD is qualified.
 
-Use it at your own risk.
+Use at your own risk.
 
-## Legal
+## Legal & License
 
-Snapintosh is an independent project. It is not affiliated with, endorsed by
-or sponsored by Apple, Qualcomm, ASUS, Microsoft or Asahi Linux. macOS, Metal and Apple
-are trademarks of Apple Inc. Snapdragon and Adreno are trademarks of Qualcomm
-Incorporated. Zenbook is a trademark of ASUSTeK Computer Inc. Surface is a
-trademark of Microsoft Corporation. All other trademarks belong to their
-owners.
+Snapintosh is an independent project and is not affiliated with, endorsed by, or sponsored by Apple, Qualcomm, Microsoft, ASUS, or Asahi Linux. Running macOS on non-Apple hardware may conflict with Apple's macOS software license agreement.
 
-Running macOS on non-Apple hardware may conflict with Apple's macOS software
-licence agreement. You are responsible for making sure that your use complies
-with the licences that apply to you.
-
-## License
-
-The project's own code is MIT licensed; see [LICENSE](LICENSE). Some
-components carry other licences. Generated Mesa register tables keep Mesa's
-MIT notice, and the QEMU tracer patch in `tools/qemu-sptm-oracle/` is
-GPL-2.0-or-later. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
-[LICENSES/](LICENSES/) list every third-party component and its licence text.
+Project-owned code is MIT licensed (see [LICENSE](LICENSE)). Third-party components retain their original licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/](LICENSES/).
 
 ## Credits
 
-Snapintosh builds on the published work of others:
+Built directly on **[Snapintosh](https://github.com/Snapintosh/Snapintosh)** and the published work of:
 
-- **Asahi Linux and m1n1.** q1n1 is a fork of m1n1, and Snapintosh uses m1n1's
-  proxy protocol, its Apple-silicon constants and its RTKit/mailbox knowledge.
-- **Mesa and freedreno**, for the ir3 compiler that air2ir3 builds on, the
-  Adreno register database and the a6xx/a8xx driver code used as reference.
-- **The Linux msm/drm, clk/qcom, ath12k, i2c-hid and GENI driver authors.**
-  Their drivers were read as hardware references. Snapintosh's drivers are
-  written from the interface facts, and one generated table is derived from
-  Linux's Adreno catalogue (see the notices).
-- **jprx**, for [qemu-sptm](https://github.com/jprx/qemu-sptm) and
-  [darwin-vm](https://github.com/jprx/darwin-vm), used to observe Apple's real
-  SPTM/TXM as ground truth.
-- **XNU** sources from Apple Open Source, for reading the kernel's side of each
-  contract.
-- **slbounce** (Nikita Travkin) and the **linux-surface** project, whose public
-  EL2 hand-off and Surface Aggregator work, together with the upstream Linux
-  Snapdragon X Elite device trees, were read as references for the Surface Pro 11
-  plan.
-
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the complete list.
+- **Snapintosh** contributors (EL2 hypervisor, shadow MMU, SPTM/TXM mediation, `AdrenoX2`, `AdrenoMetal`, `air2ir3`, `q1n1`, `SnapQCC2072`).
+- **Asahi Linux and m1n1**, **Mesa / freedreno**, **Linux `msm/drm` / `ath12k` / `btqca` / `surface_aggregator`**, **jprx (`qemu-sptm`, `darwin-vm`)**, **Apple Open Source (XNU)**, **slbounce** (Nikita Travkin), **linux-surface**, and **Acidanthera (`VoodooInput`)** / **VoodooI2C** protocol documentation.
 
 ## Documentation
 
 | Read | For |
 | --- | --- |
-| [docs/STATUS.md](docs/STATUS.md) | what works, known issues, roadmap |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the layers fit together, including the GPU stack and Wi-Fi |
-| [docs/BUILDING.md](docs/BUILDING.md) | building the monitor, kexts, plug-in and compiler |
-| [docs/RUNNING.md](docs/RUNNING.md) | a boot cycle with `tools/cycle.py` |
-| [docs/KERNEL-PATCHES.md](docs/KERNEL-PATCHES.md) | the opt-in kernel patches and why each exists |
-| [docs/BOOT-CHAIN.md](docs/BOOT-CHAIN.md) | how a stock macOS kernel boots on this SoC |
-| [docs/FULL-INSTALL.md](docs/FULL-INSTALL.md) | installing to and booting from the internal NVMe |
-| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | guest/host boundaries and pinned profiles |
-| [gpu/air2ir3/README.md](gpu/air2ir3/README.md) | the shader compiler |
-| [docs/WORKSPACE-LAYOUT.md](docs/WORKSPACE-LAYOUT.md) | local inputs, generated output and what is never committed |
-| [docs/GUI-BOOT-ROADMAP.md](docs/GUI-BOOT-ROADMAP.md) | the path from the first kernel instruction to the desktop |
-| [docs/SURFACE-PRO-11.md](docs/SURFACE-PRO-11.md) | the plan and requirements for a Surface Pro 11 (X1E80100) port: UNIMPLEMENTED, with host-side groundwork only |
-| [docs/SP11-EL2-ENTRY.md](docs/SP11-EL2-ENTRY.md) | the EL2 entry decision (VHE host or de-VHE), timer-offset policy and `DC ZVA` study for the Surface Pro 11 |
-| [docs/SP11-X2-TESTS.md](docs/SP11-X2-TESTS.md) | the operator guide for the Surface Pro 11 X2 functional tests (EFI image; run on one unit, one boot per run, results in the guide) |
-| [probes/uefi/README.md](probes/uefi/README.md) | the Surface Pro 11 EFI state probe: build, images, screen and dump formats |
-| [docs/SP11-HOST-LINK-STUDY.md](docs/SP11-HOST-LINK-STUDY.md) | the Surface Pro 11 USB host link: the A16 inventory, Hamoa USB facts, the fallback ladder and a persistent-log design |
-| [docs/SP11-NVME-WINDOW.md](docs/SP11-NVME-WINDOW.md) | the Surface Pro 11 NVMe window: the audit of A16 assumptions, the safety contract and the per-machine questions |
-| [docs/SP11-DISPLAY-STUDY.md](docs/SP11-DISPLAY-STUDY.md) | reusing the firmware display pipeline on the Surface Pro 11, and the X2 display read list |
-| [docs/SP11-GPU-A7XX-STUDY.md](docs/SP11-GPU-A7XX-STUDY.md) | the a8xx-to-a7xx GPU delta for the Surface Pro 11, with the ownership and cutover plan |
-| [docs/SP11-GPU-PORT-PLAN-V3.md](docs/SP11-GPU-PORT-PLAN-V3.md) | version 3 of the Surface Pro 11 GPU port plan: what Linux's gen70500 path needs, the work breakdown, risks, unknowns and open decisions |
-| [docs/SP11-GPU-BRINGUP-STAGES.md](docs/SP11-GPU-BRINGUP-STAGES.md) | the GPU bring-up stages E1 to E7 and their data: Linux's a7xx `hw_init` order, the GMU image layout and the restore rules |
-| [docs/SP11-INPUT-STUDY.md](docs/SP11-INPUT-STUDY.md) | how the Surface Pro 11 keyboard, touchpad, touchscreen and pen reach the SoC, the UART2 spike plan and the native-versus-forwarded decision |
-| [docs/SP11-INPUT-PLAN.md](docs/SP11-INPUT-PLAN.md) | the staged plan for the Type Cover link (survey, clock, passive capture, handshake, guest HID), the GENI clock and write rows with their undo, and the host tools that model them |
-| [docs/SP11-WIFI-STUDY.md](docs/SP11-WIFI-STUDY.md) | the Surface Pro 11 Wi-Fi stretch goal: a WCN7850-class module (not the A16's QCC2072), the hand-off survey, what carries over, firmware and board data, safety and gate X12 |
-| [docs/SP11-120HZ-STUDY.md](docs/SP11-120HZ-STUDY.md) | the Surface Pro 11 OLED's 120 Hz mode as a stretch goal: public record, EDID decoding, link budget, gate X13 |
-| [docs/SP11-UNIXNU-STUDY.md](docs/SP11-UNIXNU-STUDY.md) | the public UniXNU project as evidence for, and an alternative route to, the Surface Pro 11 plan (decision D4, kill criteria K1 and K2); its evidence table is [docs/SP11-UNIXNU-EVIDENCE.md](docs/SP11-UNIXNU-EVIDENCE.md) |
-| [docs/SP11-AFTER-ISC.md](docs/SP11-AFTER-ISC.md) | what the stock kernel and launchd need once rung 10's ISC is there: the boot tasks, the stops to expect and the variants of a rung 11 (a host analysis; rung 10 itself is prepared and not booted) |
+| [docs/SP11-HANDOFF.md](docs/SP11-HANDOFF.md) | Verified Boot 493 milestone, build/launch commands, safety invariants, and next engineering tracks |
+| [docs/STATUS.md](docs/STATUS.md) | Detailed Surface Pro 11 hardware status, measured metrics, and known limitations |
+| [docs/RUNNING.md](docs/RUNNING.md) | Launching and quiescing macOS 27 on Surface Pro 11 with `tools/sp11-live-boot.py` |
+| [docs/BUILDING.md](docs/BUILDING.md) | Prerequisites, local Apple inputs, kext builds, and `mac16j` AuxKC linking |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Snapintosh EL2 hypervisor, shadow MMU, GPU, and driver architecture |
+| [docs/SURFACE-PRO-11.md](docs/SURFACE-PRO-11.md) | Original SP11 port plan, gates, and hardware evidence log |
+| [docs/SP11-UNIXNU-STUDY.md](docs/SP11-UNIXNU-STUDY.md) | Evaluation of bare-metal 4K XNU (`UniXNU` / Route B) vs. Snapintosh EL2 |
+| [docs/SP11-120HZ-STUDY.md](docs/SP11-120HZ-STUDY.md) | Surface Pro 11 `ATNA30DW01-1` 120 Hz OLED timing & bring-up notes |
+| [docs/SP11-GPU-BRINGUP-STAGES.md](docs/SP11-GPU-BRINGUP-STAGES.md) | Adreno X1-85 (`gen70500`) GMU/SMMU bring-up stages E1–E7 |
+| [docs/SP11-INPUT-PLAN.md](docs/SP11-INPUT-PLAN.md) | Type Cover SAM UART2 protocol & HID bring-up |
+| [docs/SP11-WIFI-STUDY.md](docs/SP11-WIFI-STUDY.md) | WCN7850 Wi-Fi 7 bring-up study |
+| [docs/SP11-NVME-WINDOW.md](docs/SP11-NVME-WINDOW.md) | Bounded internal NVMe GPT window safety contract |
